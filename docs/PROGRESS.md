@@ -47,3 +47,57 @@ On GitHub (<https://github.com/AmrMustafa282/devops-core>):
 **Status:** ✅ done. Phase 1 PR:
 <https://github.com/AmrMustafa282/devops-core/pull/1>. CI is intentionally
 not a required check yet; it is added in Phase 4.
+
+---
+
+## Phase 2 — App and tests
+
+**Concept.** Automated tests encode expected behavior so later phases can change
+the container, pipeline, or cluster without guessing whether the app still
+works. Unit tests cover pure logic; API tests exercise the real HTTP contract
+through FastAPI's test client. A linter catches style and likely-bug issues
+before a reviewer has to.
+
+**What was built**
+
+- `POST /urls` creates a seven-character code and returns the short URL.
+- `GET /{code}` returns a `307` redirect, or `404` for unknown codes.
+- `GET /health` returns `{"status":"ok"}`.
+- SQLAlchemy model + PostgreSQL driver (`psycopg`), configured by
+  `DATABASE_URL`; SQLite is the zero-setup fallback for local runs/tests.
+- Six pytest tests (two unit, four API) covering code generation, health,
+  create-and-follow, invalid URLs, and unknown codes.
+- Ruff configuration in `pyproject.toml`; `make lint` wraps it.
+- `make install`, `make test`, `make lint`, and `make format`.
+
+**What I learned**
+
+- FastAPI's `Depends(get_db)` gives each request its own SQLAlchemy session and
+  closes it afterwards.
+- Pydantic's `HttpUrl` rejects malformed URLs at the edge with a `422`, before
+  any database work happens.
+- Dropping and recreating tables per test keeps API tests isolated while still
+  using the same ORM code as production.
+- Tests use SQLite for speed; the same SQLAlchemy model runs on PostgreSQL by
+  changing `DATABASE_URL` (Phase 3 proves it in Compose).
+
+**How to verify**
+
+```bash
+make install
+make test    # 6 passed
+make lint    # All checks passed!
+```
+
+Manual smoke test (SQLite fallback):
+
+```bash
+uvicorn app.main:app --port 8001
+curl -s localhost:8001/health
+curl -s -X POST localhost:8001/urls -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com/hello"}'
+curl -i localhost:8001/<code>   # 307 -> https://example.com/hello
+```
+
+**Status:** ✅ done.
+
