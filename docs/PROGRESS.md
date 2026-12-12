@@ -165,4 +165,63 @@ curl -i http://127.0.0.1:8000/<same-code>   # still 307
 **Status:** ✅ done. Phase 3 PR:
 <https://github.com/AmrMustafa282/devops-core/pull/3>.
 
+---
+
+## Phase 4 — Continuous Integration
+
+**Concept.** CI runs the same lint, tests, and image build for every proposed
+change, on a clean machine, so results do not depend on the developer's laptop.
+Branch protection turns those job results into a gate: `main` cannot receive a
+red change. A push to `main` also publishes an immutable image tagged with the
+commit SHA, giving every deployment an exact, traceable artifact.
+
+**What was built**
+
+- `.github/workflows/ci.yml` with three jobs: `Lint`, `Test`, `Build image`.
+- `Test` runs against a `postgres:16-alpine` service container and prints the
+  SQLAlchemy dialect to prove it is `postgresql`.
+- `Build image` builds the Docker image on PRs without pushing.
+- On `main`, the build job pushes `ghcr.io/amrmustafa282/devops-core:<sha>` and
+  `:latest` using the workflow-scoped `GITHUB_TOKEN`.
+- `Lint` and `Test` are required status checks on `main` (strict: branch must be
+  up to date before merging).
+- Tests now honor an injected `DATABASE_URL`; SQLite remains the local fallback.
+- Added pytest `pythonpath = ["."]` so bare `pytest` also resolves the app.
+
+**What I learned**
+
+- A bare `pytest` invocation does not add the repository root to `sys.path`;
+  `python -m pytest` does. The `pythonpath` pytest setting makes both work.
+- CI must test against the real database engine; SQLite-only tests can hide
+  PostgreSQL behavior. The service container + `DATABASE_URL` closes that gap.
+- Required checks are branch-protection settings, not workflow files. They must
+  be enabled after the check names exist.
+- A failing `Lint` or `Test` blocks the PR, and `Build image` is skipped because
+  it `needs` both jobs. The PR reported `mergeStateStatus: BLOCKED`.
+- GHCR requires a lowercase image path; bash's `${GITHUB_REPOSITORY_OWNER,,}`
+  handles that.
+
+**How to verify**
+
+Locally:
+
+```bash
+make test    # 6 passed
+make lint    # All checks passed!
+```
+
+On GitHub:
+
+1. PR #4 shows green `Lint`, `Test`, and `Build image` checks.
+2. The deliberately failing run:
+   <https://github.com/AmrMustafa282/devops-core/actions/runs/48908575138>
+   showed `Test fail` and `mergeStateStatus: BLOCKED`.
+3. Removing the failing test returned the PR to `CLEAN`.
+4. Settings → Branches → `main` lists `Lint` and `Test` as required.
+5. After merging, the `main` run pushes the SHA-tagged image to GHCR.
+
+**Status:** ✅ done. Phase 4 PR:
+<https://github.com/AmrMustafa282/devops-core/pull/4>.
+
+
 

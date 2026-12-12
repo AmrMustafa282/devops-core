@@ -1,5 +1,7 @@
 # DevOps Core — URL Shortener
 
+![CI](https://github.com/AmrMustafa282/devops-core/actions/workflows/ci.yml/badge.svg)
+
 A deliberately small URL shortener used as a vehicle to learn the core DevOps
 loop end to end:
 
@@ -26,7 +28,7 @@ Every phase is self-contained, runs locally, and costs nothing.
 | 1 | Git workflow | ✅ done |
 | 2 | App and tests | ✅ done |
 | 3 | Docker | ✅ done |
-| 4 | CI pipeline | ⬜ planned |
+| 4 | CI pipeline | ✅ done |
 | 5 | Infrastructure as Code | ⬜ planned |
 | 6 | Kubernetes and deployment | ⬜ planned |
 | 7 | Monitoring | ⬜ planned |
@@ -113,6 +115,24 @@ deletes the database volume.
 | `GET` | `/{code}` | `307` redirect to the target URL |
 
 Interactive docs: <http://127.0.0.1:8000/docs>.
+
+## Continuous Integration
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`:
+
+1. **Lint** — `ruff check app`
+2. **Test** — the full pytest suite against a PostgreSQL 16 service container
+3. **Build image** — builds the Docker image (no push on PRs)
+
+`Lint` and `Test` are required status checks on `main`, so a red run keeps the
+merge button disabled. On pushes to `main`, the build job logs in to GHCR and
+publishes:
+
+- `ghcr.io/amrmustafa282/devops-core:<commit-sha>`
+- `ghcr.io/amrmustafa282/devops-core:latest`
+
+The gate was verified with a deliberately failing test: the PR reported
+`mergeStateStatus: BLOCKED`, then returned to `CLEAN` once the test was removed.
 
 ## Local Python (no Docker)
 
