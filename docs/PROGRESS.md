@@ -99,5 +99,6 @@ curl -s -X POST localhost:8001/urls -H "Content-Type: application/json" \
 curl -i localhost:8001/<code>   # 307 -> https://example.com/hello
 ```
 
-**Status:** ✅ done.
+**Status:** ✅ done. Phase 2 PR:
+<https://github.com/AmrMustafa282/devops-core/pull/2>.
 
