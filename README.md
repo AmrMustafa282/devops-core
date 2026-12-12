@@ -30,7 +30,7 @@ Every phase is self-contained, runs locally, and costs nothing.
 | 3 | Docker | ✅ done |
 | 4 | CI pipeline | ✅ done |
 | 5 | Infrastructure as Code | ✅ done |
-| 6 | Kubernetes and deployment | ⬜ planned |
+| 6 | Kubernetes and deployment | ✅ done |
 | 7 | Monitoring | ⬜ planned |
 | 8 | Wrap-up | ⬜ planned |
 
@@ -111,6 +111,7 @@ deletes the database volume.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/health` | Liveness check, returns `{"status":"ok"}` |
+| `GET` | `/ready` | Readiness check including a database round-trip |
 | `POST` | `/urls` | Create a short link from `{"url": "https://..."}` |
 | `GET` | `/{code}` | `307` redirect to the target URL |
 
@@ -160,6 +161,43 @@ kubectl --kubeconfig ~/.kube/devops-core-config get namespace dev
 State and provider binaries are gitignored (`*.tfstate*`, `.terraform/`). The
 acceptance check ran `destroy` then `apply` and recreated the same v1.34.8
 single-node cluster plus the `dev` namespace.
+
+## Kubernetes deployment
+
+The `k8s/` overlays deploy Postgres and the app into the Terraform-created `dev`
+namespace. Plain YAML plus a small Kustomize overlay sets the image tag; no Helm.
+
+- `app` Deployment: 2 replicas, `/ready` readiness probe, `/health` liveness and
+  startup probes, resource requests/limits, `maxUnavailable: 0`, a `preStop`
+  grace period, and `minReadySeconds: 10` so endpoints update before old pods
+  leave.
+- `postgres` Deployment: one replica on a `ReadWriteOnce` PVC, `Recreate`
+  strategy, `pg_isready` probes, and a 1Gi volume.
+- `app-config` ConfigMap: `BASE_URL`, `CODE_LENGTH`.
+- `app-secrets` Secret: created from `.env` by `make deploy`, never committed.
+- `app` Service: ClusterIP `80` → container `8000`.
+- An init container waits for Postgres before the app starts, so startup no
+  longer crash-loops while the database comes up.
+
+```bash
+make tf-apply              # cluster + dev namespace
+make deploy                # build image, load into kind, apply, wait
+kubectl -n dev port-forward svc/app 8000:80
+curl http://127.0.0.1:8000/health     # {"status":"ok","version":"0.6.0"}
+```
+
+Deploy a new version, then roll back:
+
+```bash
+make deploy TAG=k8s-v2                 # rolling update, one revision
+kubectl -n dev rollout status deployment/app
+kubectl -n dev rollout undo deployment/app
+kubectl -n dev rollout history deployment/app
+```
+
+The acceptance test ran an in-cluster client against the Service during a
+rolling update: **532 requests, 0 failures**, with both the old and new versions
+observed. `kubectl rollout undo` restored the previous image and version.
 
 ## Local Python (no Docker)
 

@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: dev
+  labels:
+    app.kubernetes.io/part-of: devops-core
+data:
+  BASE_URL: "http://127.0.0.1:8000"
+  CODE_LENGTH: "7"
