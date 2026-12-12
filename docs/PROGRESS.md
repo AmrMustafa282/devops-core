@@ -162,6 +162,7 @@ make up
 curl -i http://127.0.0.1:8000/<same-code>   # still 307
 ```
 
-**Status:** ✅ done.
+**Status:** ✅ done. Phase 3 PR:
+<https://github.com/AmrMustafa282/devops-core/pull/3>.
 
 
