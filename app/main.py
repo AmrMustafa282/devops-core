@@ -20,11 +20,29 @@ from .shortener import generate_code
 
 settings = get_settings()
 
+# Both app replicas create the schema at startup. On a fresh database that
+# races and one replica fails with a duplicate pg_type error, so PostgreSQL
+# callers take a transaction-scoped advisory lock first. The second process
+# then finds the tables already present and create_all is a no-op.
+_SCHEMA_LOCK_ID = 827_346
+
+
+def _create_schema() -> None:
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_id)"),
+                {"lock_id": _SCHEMA_LOCK_ID},
+            )
+            Base.metadata.create_all(bind=connection)
+    else:
+        Base.metadata.create_all(bind=engine)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # good enough for this learning project; a real service would use Alembic.
-    Base.metadata.create_all(bind=engine)
+    _create_schema()
     yield
 
 
