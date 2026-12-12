@@ -24,7 +24,7 @@ Every phase is self-contained, runs locally, and costs nothing.
 | Phase | Topic | Status |
 | --- | --- | --- |
 | 1 | Git workflow | ✅ done |
-| 2 | App and tests | ⬜ planned |
+| 2 | App and tests | ✅ done |
 | 3 | Docker | ⬜ planned |
 | 4 | CI pipeline | ⬜ planned |
 | 5 | Infrastructure as Code | ⬜ planned |
@@ -69,13 +69,37 @@ Direct pushes to `main` are blocked; every change arrives through a PR.
 └── README.md
 ```
 
-## Quickstart
+## Quickstart (through Phase 2)
 
-Quickstart commands are added as each phase lands. Until then:
+Requires Python 3.12+.
 
 ```bash
-make help
+make install        # create .venv and install runtime + dev dependencies
+make test           # pytest
+make lint           # ruff
+.venv/Scripts/python.exe -m uvicorn app.main:app --reload   # Windows
+# .venv/bin/python -m uvicorn app.main:app --reload         # macOS/Linux
 ```
+
+Then open <http://localhost:8000/docs> or use the API directly:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Liveness check, returns `{"status":"ok"}` |
+| `POST` | `/urls` | Create a short link from `{"url": "https://..."}` |
+| `GET` | `/{code}` | `307` redirect to the target URL |
+
+```bash
+curl -X POST http://localhost:8000/urls \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com/hello"}'
+# {"code":"JhovStx","short_url":"http://localhost:8000/JhovStx",...}
+curl -i http://localhost:8000/JhovStx
+```
+
+By default the app uses a local SQLite file so it runs without PostgreSQL.
+Phase 3 switches the real local stack to PostgreSQL via Docker Compose.
+Configuration is environment-driven: `DATABASE_URL`, `BASE_URL`, `CODE_LENGTH`.
 
 ## License
 

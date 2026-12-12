@@ -1,0 +1,80 @@
+"""FastAPI application: create short links, follow them, report health."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.responses import RedirectResponse
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .database import Base, engine, get_db
+from .models import ShortURL
+from .schemas import URLCreate, URLResponse
+from .shortener import generate_code
+
+settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # good enough for this learning project; a real service would use Alembic.
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
+app = FastAPI(
+    title="DevOps Core URL Shortener",
+    description="A tiny URL shortener used to learn the DevOps lifecycle.",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+
+@app.get("/health", tags=["system"])
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post(
+    "/urls",
+    response_model=URLResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["urls"],
+)
+def create_short_url(payload: URLCreate, db: Session = Depends(get_db)) -> URLResponse:
+    """Create a unique short code for the submitted URL."""
+
+    target_url = str(payload.url)
+    for _ in range(5):
+        code = generate_code(settings.code_length)
+        db.add(ShortURL(code=code, target_url=target_url))
+        try:
+            db.commit()
+        except IntegrityError:
+            # extremely unlikely collision; try again with a new code.
+            db.rollback()
+            continue
+        return URLResponse(
+            code=code,
+            short_url=f"{settings.base_url}/{code}",
+            target_url=target_url,
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Could not allocate a unique short code",
+    )
+
+
+@app.get("/{code}", tags=["urls"])
+def follow_short_url(code: str, db: Session = Depends(get_db)) -> RedirectResponse:
+    """Redirect a short code to its destination."""
+
+    record = db.get(ShortURL, code)
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Short link not found")
+    return RedirectResponse(url=record.target_url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
