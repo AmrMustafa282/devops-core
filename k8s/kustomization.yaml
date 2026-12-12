@@ -5,6 +5,8 @@ resources:
   - 00-configmap.yaml
   - 01-postgres.yaml
   - 02-app.yaml
+  - 03-prometheus.yaml
+  - 04-grafana.yaml
 
 images:
   - name: devops-core-app

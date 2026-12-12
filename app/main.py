@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .database import Base, engine, get_db
+from .metrics import instrument
 from .models import ShortURL
 from .schemas import URLCreate, URLResponse
 from .shortener import generate_code
@@ -33,6 +34,8 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+instrument(app)
 
 
 @app.get("/health", tags=["system"])

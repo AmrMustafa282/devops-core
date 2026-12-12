@@ -25,6 +25,7 @@ endif
 POSTGRES_USER ?= shortener
 POSTGRES_DB ?= shortener
 POSTGRES_PASSWORD ?= change-me-in-local-env
+GRAFANA_ADMIN_PASSWORD ?= $(POSTGRES_PASSWORD)
 
 export KUBECONFIG
 
@@ -100,7 +101,7 @@ k8s-image: ## Build the app image and load it into the kind cluster
 	kind load docker-image $(IMAGE):$(TAG) --name $(CLUSTER)
 
 k8s-secret: ## Create/update the app Secret from local env values
-	kubectl -n $(NAMESPACE) create secret generic app-secrets --from-literal=POSTGRES_PASSWORD="$(POSTGRES_PASSWORD)" --from-literal=DATABASE_URL="postgresql+psycopg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)" --dry-run=client -o yaml | kubectl apply -f -
+	kubectl -n $(NAMESPACE) create secret generic app-secrets --from-literal=POSTGRES_PASSWORD="$(POSTGRES_PASSWORD)" --from-literal=GRAFANA_ADMIN_PASSWORD="$(GRAFANA_ADMIN_PASSWORD)" --from-literal=DATABASE_URL="postgresql+psycopg://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)" --dry-run=client -o yaml | kubectl apply -f -
 
 k8s-render: ## Render manifests with the requested image tag
 	$(VENV_PY) -c "import pathlib, shutil; src = pathlib.Path('$(K8S_DIR)'); out = pathlib.Path('$(K8S_BUILD)'); shutil.rmtree(out, ignore_errors=True); shutil.copytree(src, out); p = out / 'kustomization.yaml'; p.write_text(p.read_text().replace('newTag: k8s-v1', 'newTag: $(TAG)'))"
@@ -109,6 +110,8 @@ k8s-apply: k8s-image k8s-secret k8s-render ## Apply manifests and wait for the r
 	kubectl apply -k $(K8S_BUILD)
 	kubectl -n $(NAMESPACE) rollout status deployment/postgres --timeout=180s
 	kubectl -n $(NAMESPACE) rollout status deployment/app --timeout=180s
+	kubectl -n $(NAMESPACE) rollout status deployment/prometheus --timeout=180s
+	kubectl -n $(NAMESPACE) rollout status deployment/grafana --timeout=180s
 
 deploy: k8s-apply ## Build, load, apply, and roll out the app
 

@@ -21,6 +21,17 @@ def test_ready_checks_database(client: TestClient) -> None:
     assert response.json()["status"] == "ready"
 
 
+def test_metrics_exposes_request_counters(client: TestClient) -> None:
+    client.get("/health")
+
+    response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert "http_requests_total" in response.text
+    assert 'path="/health"' in response.text
+    assert 'status="200"' in response.text
+
+
 def test_create_short_link_and_follow_it(client: TestClient) -> None:
     target = "https://example.com/very/long/path?q=1"
 

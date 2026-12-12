@@ -20,7 +20,7 @@ class Settings:
         default_factory=lambda: _env("BASE_URL", "http://localhost:8000").rstrip("/")
     )
     code_length: int = field(default_factory=lambda: int(_env("CODE_LENGTH", "7")))
-    app_version: str = field(default_factory=lambda: _env("APP_VERSION", "0.6.0"))
+    app_version: str = field(default_factory=lambda: _env("APP_VERSION", "0.7.0"))
 
 
 @lru_cache
