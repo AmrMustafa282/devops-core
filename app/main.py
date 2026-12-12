@@ -7,7 +7,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -36,7 +37,21 @@ app = FastAPI(
 
 @app.get("/health", tags=["system"])
 def health() -> dict[str, str]:
-    return {"status": "ok"}
+    """Liveness: the process is up. Does not depend on the database."""
+    return {"status": "ok", "version": settings.app_version}
+
+
+@app.get("/ready", tags=["system"])
+def ready(db: Session = Depends(get_db)) -> dict[str, str]:
+    """Readiness: the process can serve traffic, including a database round-trip."""
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="database unavailable",
+        ) from exc
+    return {"status": "ready", "version": settings.app_version}
 
 
 @app.post(

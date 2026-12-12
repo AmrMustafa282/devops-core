@@ -47,6 +47,7 @@ terraform.rc
 # --- Kubernetes / kind ---
 kubeconfig
 *.kubeconfig
+.k8s-build/
 
 # --- Editors / OS ---
 .idea/
