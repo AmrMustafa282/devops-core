@@ -36,11 +36,14 @@ make help                 # lists test / build / up / down
 git branch --show-current # phase-1-git-workflow
 ```
 
-On GitHub:
+On GitHub (<https://github.com/AmrMustafa282/devops-core>):
 
 1. Open a new PR → the checklist from the PR template is pre-filled.
-2. Try pushing directly to `main` → rejected when branch protection is on.
-3. Open a PR with a failing check → merge button is disabled.
+2. Try pushing directly to `main` → rejected with `GH006` because branch
+   protection is enforced, including for admins.
+3. Settings → Branches → `main`: require a PR, linear history, no force pushes
+   or deletions, conversation resolution required.
 
-**Status:** local scaffolding done; awaiting the GitHub repository and branch
-protection (human step).
+**Status:** ✅ done. Phase 1 PR:
+<https://github.com/AmrMustafa282/devops-core/pull/1>. CI is intentionally
+not a required check yet; it is added in Phase 4.

@@ -23,7 +23,7 @@ Every phase is self-contained, runs locally, and costs nothing.
 
 | Phase | Topic | Status |
 | --- | --- | --- |
-| 1 | Git workflow | 🚧 in progress |
+| 1 | Git workflow | ✅ done |
 | 2 | App and tests | ⬜ planned |
 | 3 | Docker | ⬜ planned |
 | 4 | CI pipeline | ⬜ planned |
