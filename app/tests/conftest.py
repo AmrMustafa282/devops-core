@@ -5,9 +5,9 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 
-os.environ["DATABASE_URL"] = "sqlite:///./.test_shortener.db"
-os.environ["BASE_URL"] = "http://testserver"
-os.environ["CODE_LENGTH"] = "7"
+os.environ.setdefault("DATABASE_URL", "sqlite:///./.test_shortener.db")
+os.environ.setdefault("BASE_URL", "http://testserver")
+os.environ.setdefault("CODE_LENGTH", "7")
 
 import pytest  # noqa: E402
 from app.database import Base, engine  # noqa: E402
