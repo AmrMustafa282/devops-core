@@ -25,7 +25,7 @@ Every phase is self-contained, runs locally, and costs nothing.
 | --- | --- | --- |
 | 1 | Git workflow | ✅ done |
 | 2 | App and tests | ✅ done |
-| 3 | Docker | ⬜ planned |
+| 3 | Docker | ✅ done |
 | 4 | CI pipeline | ⬜ planned |
 | 5 | Infrastructure as Code | ⬜ planned |
 | 6 | Kubernetes and deployment | ⬜ planned |
@@ -63,13 +63,58 @@ Direct pushes to `main` are blocked; every change arrives through a PR.
 ├── k8s/                  # Kubernetes manifests (Phase 6)
 ├── monitoring/           # Prometheus/Grafana config (Phase 7)
 ├── docs/PROGRESS.md      # what I learned, per phase
-├── docker-compose.yml    # app + postgres (Phase 3)
+├── Dockerfile            # non-root app image
+├── .dockerignore
+├── docker-compose.yml    # app + postgres, named volume
 ├── .env.example          # documented config, no secrets
 ├── Makefile              # test / build / up / down
 └── README.md
 ```
 
-## Quickstart (through Phase 2)
+## Quickstart with Docker
+
+Requires Docker Desktop (or another Docker Engine with Compose v2).
+
+```bash
+cp .env.example .env   # local config; .env is gitignored
+make up                # build the image, start postgres, wait for health
+make ps                # both containers should be healthy
+```
+
+The app is published on <http://127.0.0.1:8000> (IPv4 loopback only).
+Create and follow a link:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/urls \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com/hello"}'
+# {"code":"JhovStx","short_url":"http://127.0.0.1:8000/JhovStx",...}
+curl -i http://127.0.0.1:8000/JhovStx   # 307 -> https://example.com/hello
+```
+
+PowerShell's `curl` alias mangles inline JSON; use the real `curl.exe` with a
+body file, or:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/urls `
+  -ContentType application/json -Body '{"url":"https://example.com/hello"}'
+```
+
+`make down` stops the stack but keeps the named `postgres_data` volume, so
+links survive a restart. `docker compose down -v` is destructive: it also
+deletes the database volume.
+
+## API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Liveness check, returns `{"status":"ok"}` |
+| `POST` | `/urls` | Create a short link from `{"url": "https://..."}` |
+| `GET` | `/{code}` | `307` redirect to the target URL |
+
+Interactive docs: <http://127.0.0.1:8000/docs>.
+
+## Local Python (no Docker)
 
 Requires Python 3.12+.
 
@@ -81,25 +126,9 @@ make lint           # ruff
 # .venv/bin/python -m uvicorn app.main:app --reload         # macOS/Linux
 ```
 
-Then open <http://localhost:8000/docs> or use the API directly:
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/health` | Liveness check, returns `{"status":"ok"}` |
-| `POST` | `/urls` | Create a short link from `{"url": "https://..."}` |
-| `GET` | `/{code}` | `307` redirect to the target URL |
-
-```bash
-curl -X POST http://localhost:8000/urls \
-  -H "Content-Type: application/json" \
-  -d '{"url":"https://example.com/hello"}'
-# {"code":"JhovStx","short_url":"http://localhost:8000/JhovStx",...}
-curl -i http://localhost:8000/JhovStx
-```
-
-By default the app uses a local SQLite file so it runs without PostgreSQL.
-Phase 3 switches the real local stack to PostgreSQL via Docker Compose.
-Configuration is environment-driven: `DATABASE_URL`, `BASE_URL`, `CODE_LENGTH`.
+Without `DATABASE_URL`, the app falls back to SQLite, so tests and local runs
+need no PostgreSQL. Configuration is environment-driven: `DATABASE_URL`,
+`BASE_URL`, and `CODE_LENGTH`; Compose reads `POSTGRES_*` from `.env`.
 
 ## License
 

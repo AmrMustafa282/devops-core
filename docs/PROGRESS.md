@@ -102,3 +102,67 @@ curl -i localhost:8001/<code>   # 307 -> https://example.com/hello
 **Status:** ✅ done. Phase 2 PR:
 <https://github.com/AmrMustafa282/devops-core/pull/2>.
 
+---
+
+## Phase 3 — Docker
+
+**Concept.** A container image bundles the app, its Python runtime, and its
+dependencies into one immutable artifact, so the exact same bits can run on a
+laptop, in CI, and in Kubernetes. Compose describes the multi-container local
+environment (API + PostgreSQL), and a named volume keeps database files outside
+the container lifecycle.
+
+**What was built**
+
+- `Dockerfile` on `python:3.12-slim`, dependencies installed in their own layer,
+  running as unprivileged `app` (uid/gid 10001), with a `/health` healthcheck.
+- `.dockerignore` to keep `.git`, `.venv`, tests, docs, and `.env` out of the
+  build context.
+- `docker-compose.yml`: `app` + `postgres:16-alpine`, a `pg_isready` healthcheck,
+  `depends_on: condition: service_healthy`, and the `postgres_data` volume.
+- `.env.example` documents `POSTGRES_*`, `BASE_URL`, and `CODE_LENGTH`; the real
+  `.env` is gitignored.
+- `make build`, `make up` (`--wait`), `make down`, `make logs`, `make ps`.
+
+**What I learned**
+
+- Copying `requirements.txt` and installing before copying the source lets
+  Docker reuse the dependency layer when only application code changes.
+- Containers should not run as root; `USER app` plus a healthcheck are baseline
+  production hygiene.
+- `depends_on` alone only waits for the container to start; the healthcheck
+  condition waits until PostgreSQL actually accepts connections.
+- A named volume survives `docker compose down`; only `down -v` (destructive)
+  deletes the data.
+- On this Windows/Docker setup, `localhost` resolved to IPv6 `::1` and the
+  published port accepted the connection but never answered. Binding
+  `127.0.0.1:8000:8000` and documenting `127.0.0.1` avoids that trap.
+
+**How to verify**
+
+```bash
+cp .env.example .env
+make up
+make ps                                  # both services healthy
+docker compose exec -T app id            # uid=10001(app)
+curl -s http://127.0.0.1:8000/health     # {"status":"ok"}
+
+curl -s -X POST http://127.0.0.1:8000/urls \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com/from-compose"}'
+# {"code":"2V4fxs8","short_url":"http://127.0.0.1:8000/2V4fxs8",...}
+curl -i http://127.0.0.1:8000/2V4fxs8     # 307 -> https://example.com/from-compose
+```
+
+Restart persistence:
+
+```bash
+make down
+make up
+curl -i http://127.0.0.1:8000/<same-code>   # still 307
+```
+
+**Status:** ✅ done. Phase 3 PR:
+<https://github.com/AmrMustafa282/devops-core/pull/3>.
+
+
