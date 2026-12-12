@@ -10,7 +10,7 @@ else
   VENV_PY := $(VENV)/bin/python
 endif
 
-.PHONY: help install test lint format build up down clean
+.PHONY: help install test lint format build up down logs ps clean
 
 help: ## Show available targets
 	@echo "DevOps Core — available targets:"
@@ -18,9 +18,11 @@ help: ## Show available targets
 	@echo "  make test     Run the test suite"
 	@echo "  make lint     Run ruff"
 	@echo "  make format   Format code with ruff"
-	@echo "  make build    Build the container image (Phase 3)"
-	@echo "  make up       Start app + postgres locally (Phase 3)"
-	@echo "  make down     Stop local stack (Phase 3)"
+	@echo "  make build    Build the app image"
+	@echo "  make up       Build and start app + postgres, wait until healthy"
+	@echo "  make down     Stop the local stack (keeps the database volume)"
+	@echo "  make logs     Follow app logs"
+	@echo "  make ps       Show container status"
 	@echo "  make clean    Remove local caches and test database"
 
 install: ## Create the virtualenv and install runtime + dev dependencies
@@ -37,14 +39,20 @@ lint: ## Lint the application and tests
 format: ## Format the application and tests
 	$(VENV_PY) -m ruff format app
 
-build: ## Placeholder — implemented in Phase 3
-	@echo "[phase 3] image build is not wired up yet"
+build: ## Build the app image
+	docker compose build
 
-up: ## Placeholder — implemented in Phase 3
-	@echo "[phase 3] docker compose up is not wired up yet"
+up: ## Build and start app + postgres, then wait for health
+	docker compose up -d --build --wait
 
-down: ## Placeholder — implemented in Phase 3
-	@echo "[phase 3] docker compose down is not wired up yet"
+down: ## Stop the stack, keeping the postgres volume
+	docker compose down
+
+logs: ## Follow app logs
+	docker compose logs -f app
+
+ps: ## Show container status
+	docker compose ps
 
 clean: ## Remove caches, the test database, and .venv
 	$(VENV_PY) -c "import pathlib, shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.pytest_cache', '.ruff_cache', 'app/__pycache__', 'app/tests/__pycache__', '$(VENV)')]; [p.unlink(missing_ok=True) for p in (pathlib.Path('.test_shortener.db'), pathlib.Path('shortener.db'))]"
