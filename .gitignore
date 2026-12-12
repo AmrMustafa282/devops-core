@@ -33,6 +33,8 @@ htmlcov/
 *.tfstate
 *.tfstate.*
 *.tfplan
+terraform/tfplan
+tfplan
 crash.log
 crash.*.log
 override.tf

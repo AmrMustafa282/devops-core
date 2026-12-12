@@ -10,7 +10,7 @@ else
   VENV_PY := $(VENV)/bin/python
 endif
 
-.PHONY: help install test lint format build up down logs ps clean
+.PHONY: help install test lint format build up down logs ps clean tf-init tf-plan tf-apply tf-destroy tf-output
 
 help: ## Show available targets
 	@echo "DevOps Core — available targets:"
@@ -23,6 +23,11 @@ help: ## Show available targets
 	@echo "  make down     Stop the local stack (keeps the database volume)"
 	@echo "  make logs     Follow app logs"
 	@echo "  make ps       Show container status"
+	@echo "  make tf-init  Install Terraform providers for the kind cluster"
+	@echo "  make tf-plan  Show the planned infrastructure changes"
+	@echo "  make tf-apply Create/update the kind cluster and dev namespace"
+	@echo "  make tf-destroy Delete the kind cluster (destructive)"
+	@echo "  make tf-output Show Terraform outputs"
 	@echo "  make clean    Remove local caches and test database"
 
 install: ## Create the virtualenv and install runtime + dev dependencies
@@ -53,6 +58,21 @@ logs: ## Follow app logs
 
 ps: ## Show container status
 	docker compose ps
+
+tf-init: ## Download Terraform providers
+	terraform -chdir=terraform init -input=false
+
+tf-plan: ## Preview infrastructure changes
+	terraform -chdir=terraform plan -input=false
+
+tf-apply: ## Create/update the kind cluster and dev namespace
+	terraform -chdir=terraform apply -input=false
+
+tf-destroy: ## Delete the kind cluster (destructive)
+	terraform -chdir=terraform destroy -input=false
+
+tf-output: ## Print Terraform outputs
+	terraform -chdir=terraform output
 
 clean: ## Remove caches, the test database, and .venv
 	$(VENV_PY) -c "import pathlib, shutil; [shutil.rmtree(p, ignore_errors=True) for p in ('.pytest_cache', '.ruff_cache', 'app/__pycache__', 'app/tests/__pycache__', '$(VENV)')]; [p.unlink(missing_ok=True) for p in (pathlib.Path('.test_shortener.db'), pathlib.Path('shortener.db'))]"

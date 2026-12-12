@@ -223,5 +223,59 @@ On GitHub:
 **Status:** ✅ done. Phase 4 PR:
 <https://github.com/AmrMustafa282/devops-core/pull/4>.
 
+---
+
+## Phase 5 — Infrastructure as Code
+
+**Concept.** IaC keeps the desired infrastructure in versioned files instead of
+in someone's memory or a runbook. Terraform diffs that desired state against its
+recorded state and applies only what changed, so the same code creates,
+rebuilds, or destroys the environment identically.
+
+**What was built**
+
+- `terraform/versions.tf` — Terraform `>= 1.7`, `tehcyx/kind ~> 0.13`.
+- `terraform/variables.tf` — cluster name, node image (`kindest/node:v1.34.8`),
+  namespace, and kubeconfig path.
+- `terraform/main.tf` — `kind_cluster.this` plus a `terraform_data` resource that
+  creates the `dev` namespace idempotently via `kubectl ... | kubectl apply -f -`.
+- `terraform/outputs.tf` — cluster name, kubectl context, kubeconfig path, and
+  namespace.
+- Make targets: `tf-init`, `tf-plan`, `tf-apply`, `tf-destroy`, `tf-output`.
+- `.gitignore` already covered `.terraform/`, `*.tfstate*`, and `*.tfplan`.
+
+**What I learned**
+
+- The kind provider writes its kubeconfig during apply, so provider configuration
+  for a downstream Kubernetes provider would be unknown at plan time. Running
+  `kubectl` from a `local-exec` provisioner avoids that cycle.
+- `cmd.exe` strips/mangles quoted arguments; passing `KUBECONFIG` through the
+  provisioner's `environment` map is more portable than `--kubeconfig "..."`.
+- Terraform keeps state even for local clusters. `.terraform.lock.hcl` is
+  committed so provider versions are reproducible; state is not.
+- `terraform_data` gives a dependency-aware hook for imperative steps (here,
+  namespace creation) while keeping ordering through `triggers_replace`.
+- A `destroy`/`apply` pair is the honest test that the code is the source of
+  truth, not the surviving cluster.
+
+**How to verify**
+
+```bash
+make tf-init
+make tf-plan      # 2 to add on a clean slate
+make tf-apply
+
+kubectl --kubeconfig ~/.kube/devops-core-config get nodes
+# devops-core-control-plane   Ready   control-plane   v1.34.8
+kubectl --kubeconfig ~/.kube/devops-core-config get namespace dev
+# dev   Active
+
+make tf-destroy   # kind get clusters -> "No kind clusters found."
+make tf-apply     # same cluster + namespace recreated
+```
+
+**Status:** ✅ done. Phase 5 PR:
+<https://github.com/AmrMustafa282/devops-core/pull/5>.
+
 
 
