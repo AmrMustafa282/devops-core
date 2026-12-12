@@ -29,7 +29,7 @@ Every phase is self-contained, runs locally, and costs nothing.
 | 2 | App and tests | ✅ done |
 | 3 | Docker | ✅ done |
 | 4 | CI pipeline | ✅ done |
-| 5 | Infrastructure as Code | ⬜ planned |
+| 5 | Infrastructure as Code | ✅ done |
 | 6 | Kubernetes and deployment | ⬜ planned |
 | 7 | Monitoring | ⬜ planned |
 | 8 | Wrap-up | ⬜ planned |
@@ -133,6 +133,33 @@ publishes:
 
 The gate was verified with a deliberately failing test: the PR reported
 `mergeStateStatus: BLOCKED`, then returned to `CLEAN` once the test was removed.
+
+## Infrastructure as Code
+
+`terraform/` describes a local Kubernetes cluster (kind) and a `dev` namespace.
+Nothing is hand-created; the same files can rebuild or remove the environment.
+
+Requires Terraform 1.7+, `kind`, `kubectl`, and Docker.
+
+```bash
+make tf-init      # download the tehcyx/kind provider
+make tf-plan      # review the planned changes
+make tf-apply     # create the devops-core cluster and dev namespace
+make tf-output    # cluster name, context, kubeconfig path, namespace
+make tf-destroy   # delete the cluster (destructive)
+```
+
+Terraform writes a dedicated kubeconfig to `~/.kube/devops-core-config`; it does
+not touch your default `~/.kube/config`. Inspect the result with:
+
+```bash
+kubectl --kubeconfig ~/.kube/devops-core-config get nodes
+kubectl --kubeconfig ~/.kube/devops-core-config get namespace dev
+```
+
+State and provider binaries are gitignored (`*.tfstate*`, `.terraform/`). The
+acceptance check ran `destroy` then `apply` and recreated the same v1.34.8
+single-node cluster plus the `dev` namespace.
 
 ## Local Python (no Docker)
 
