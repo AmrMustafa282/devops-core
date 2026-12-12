@@ -347,5 +347,75 @@ kubectl -n dev get pods -l app.kubernetes.io/name=app
 **Status:** ✅ done. Phase 6 PR:
 <https://github.com/AmrMustafa282/devops-core/pull/6>.
 
+---
+
+## Phase 7 — Monitoring
+
+**Concept.** Metrics are cheap numeric time series: counters for how many
+requests happened, histograms for how long they took. Prometheus scrapes those
+series, Grafana queries them into a dashboard, and alert rules turn a condition
+such as "the app is unreachable" into a firing alert instead of a surprise.
+
+**What was built**
+
+- `app/metrics.py` — `http_requests_total{method,path,status}` counter and
+  `http_request_duration_seconds` histogram, plus an ASGI middleware and the
+  `/metrics` endpoint. `/metrics` itself is excluded from the counters.
+- Route templates (`/{code}`) are used for the `path` label, not raw URLs.
+- `k8s/03-prometheus.yaml` — Prometheus scraping `app.dev.svc.cluster.local:80`
+  every 5s, with the `AppDown` alert (`up{job="devops-core-app"} == 0`, `for:
+  15s`) and a Service.
+- `k8s/04-grafana.yaml` — Grafana with a provisioned Prometheus datasource and
+  the `DevOps Core` dashboard: requests/sec, 5xx error rate, p95 latency,
+  requests by status, app-up stat.
+- `make deploy` now creates the Grafana admin password in `app-secrets` and
+  waits for the Prometheus and Grafana rollouts.
+- Tests cover `/metrics` label output (8 tests total).
+
+**What I learned**
+
+- An absent numerator makes a ratio query return "no data", not `0`. Wrapping it
+  in `... or vector(0)` is what makes an error-rate panel read `0%` when there
+  are no errors.
+- Alert state is `inactive → pending → firing`. A 15s `for` means the alert is
+  still pending at exactly 15s; waiting one more evaluation interval matters.
+- Scrape interval and rule evaluation interval both matter: `up` flips only
+  after a scrape timeout, then the `for` window starts.
+- Label cardinality is a design decision. Using the route template keeps one
+  series per endpoint instead of one per short code.
+- Grafana provisioning via ConfigMaps (datasource + dashboard provider + JSON)
+  makes the dashboard reproducible; anonymous admin is only acceptable locally.
+- A pod-scaled-to-zero is a clean way to test an "app down" alert without
+  deleting data.
+
+**How to verify**
+
+```bash
+make deploy TAG=k8s-v7
+
+kubectl -n dev port-forward svc/prometheus 9090:9090
+kubectl -n dev port-forward svc/grafana 3000:3000
+# dashboard: http://127.0.0.1:3000/d/devops-core
+
+# Prometheus saw the app
+curl -s http://127.0.0.1:9090/api/v1/targets
+# health: up, scrapeUrl: .../metrics
+
+# live data under traffic
+# sum(rate(http_requests_total[1m]))              => 8.3569
+# histogram_quantile(0.95, ...)                   => 0.0211
+# sum by (status) (...)                           => 200, 201, 404
+# max(up{job="devops-core-app"})                  => 1
+
+# alert
+kubectl -n dev scale deployment/app --replicas=0
+# /api/v1/alerts -> AppDown, severity=critical, state=firing
+kubectl -n dev scale deployment/app --replicas=2
+# rule returns to inactive
+```
+
+**Status:** ✅ done. Phase 7 PR:
+<https://github.com/AmrMustafa282/devops-core/pull/7>.
+
 
 

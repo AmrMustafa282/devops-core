@@ -31,7 +31,7 @@ Every phase is self-contained, runs locally, and costs nothing.
 | 4 | CI pipeline | ✅ done |
 | 5 | Infrastructure as Code | ✅ done |
 | 6 | Kubernetes and deployment | ✅ done |
-| 7 | Monitoring | ⬜ planned |
+| 7 | Monitoring | ✅ done |
 | 8 | Wrap-up | ⬜ planned |
 
 See [docs/PROGRESS.md](docs/PROGRESS.md) for the learning log and
@@ -112,6 +112,7 @@ deletes the database volume.
 | --- | --- | --- |
 | `GET` | `/health` | Liveness check, returns `{"status":"ok"}` |
 | `GET` | `/ready` | Readiness check including a database round-trip |
+| `GET` | `/metrics` | Prometheus metrics (not part of the public API) |
 | `POST` | `/urls` | Create a short link from `{"url": "https://..."}` |
 | `GET` | `/{code}` | `307` redirect to the target URL |
 
@@ -198,6 +199,52 @@ kubectl -n dev rollout history deployment/app
 The acceptance test ran an in-cluster client against the Service during a
 rolling update: **532 requests, 0 failures**, with both the old and new versions
 observed. `kubectl rollout undo` restored the previous image and version.
+
+## Monitoring
+
+The app exposes Prometheus metrics at `/metrics`:
+
+- `http_requests_total{method,path,status}` — counter, with the route template
+  (`/{code}`) as the `path` label so cardinality stays bounded.
+- `http_request_duration_seconds{method,path}` — histogram for latency.
+
+Prometheus scrapes the app every 5s (`k8s/03-prometheus.yaml`) and evaluates an
+`AppDown` alert:
+
+```promql
+up{job="devops-core-app"} == 0   # for 15s
+```
+
+Grafana is provisioned with the Prometheus datasource and the `DevOps Core`
+dashboard (`uid: devops-core`) showing requests/sec, 5xx error rate, p95
+latency, requests by status, and an app-up stat.
+
+```bash
+make deploy                               # includes monitoring manifests
+
+kubectl -n dev port-forward svc/prometheus 9090:9090
+kubectl -n dev port-forward svc/grafana 3000:3000
+# Grafana:    http://127.0.0.1:3000/d/devops-core
+# Prometheus: http://127.0.0.1:9090
+```
+
+Traffic and alert checks:
+
+```bash
+# live dashboard data under traffic
+# requests/sec ~8.4, p95 latency ~0.021s, 200/201/404 series present
+
+# stop the app and wait past the 15s `for` window
+kubectl -n dev scale deployment/app --replicas=0
+curl -s http://127.0.0.1:9090/api/v1/alerts
+# AppDown, severity=critical, state=firing
+
+kubectl -n dev scale deployment/app --replicas=2
+# the rule returns to inactive after recovery
+```
+
+Grafana allows anonymous admin **for this local learning cluster only**; do not
+copy that setting to a shared environment.
 
 ## Local Python (no Docker)
 
