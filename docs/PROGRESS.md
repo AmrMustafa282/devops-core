@@ -277,5 +277,75 @@ make tf-apply     # same cluster + namespace recreated
 **Status:** ✅ done. Phase 5 PR:
 <https://github.com/AmrMustafa282/devops-core/pull/5>.
 
+---
+
+## Phase 6 — Kubernetes and Deployment
+
+**Concept.** Kubernetes reconciles declared resources: a Deployment keeps the
+requested replica count and replaces pods safely. Readiness probes keep traffic
+away from pods that cannot serve, and a rolling update replaces pods gradually,
+so a new image arrives without an outage. ReplicaSet history makes `rollout
+undo` a one-command rollback.
+
+**What was built**
+
+- `k8s/00-configmap.yaml` — `BASE_URL`, `CODE_LENGTH`.
+- `k8s/01-postgres.yaml` — `postgres:16-alpine` Deployment on a 1Gi PVC,
+  `Recreate` strategy, `pg_isready` probes, Service `postgres:5432`.
+- `k8s/02-app.yaml` — app Deployment (2 replicas), ClusterIP Service `80`→`8000`,
+  init container waiting for Postgres, `/ready` readiness, `/health` liveness
+  and startup probes, CPU/memory requests and limits, `maxUnavailable: 0`,
+  `preStop` sleep, and `minReadySeconds: 10`.
+- `k8s/kustomization.yaml` — sets the image tag; `make deploy TAG=...` renders a
+  copy to `.k8s-build/` and applies it, so each deploy is one revision.
+- `make deploy` — builds the image, loads it into kind, creates/updates the
+  `app-secrets` Secret from `.env`, applies the overlay, waits for both rollouts.
+- `app/config.py` — `APP_VERSION` setting surfaced by `/health` and `/ready`.
+- `app/main.py` — `/ready` performs `SELECT 1` so readiness reflects the
+  database, while `/health` stays a pure liveness check.
+- Tests: `/health` now asserts the version field; added `/ready` coverage.
+
+**What I learned**
+
+- Without an init container, the app's `create_all` ran before Postgres was
+  reachable and the process exited; Kubernetes restarted it, but readiness and
+  startup were noisy. Waiting for `pg_isready` is deterministic.
+- A liveness probe should not depend on a downstream service, or a database
+  blip will restart every app pod. Readiness is the right place for that check.
+- `maxUnavailable: 0` keeps the desired replicas during the rollout, but
+  endpoint propagation still matters. A `preStop` sleep plus `minReadySeconds`
+  removed the last connection failures (532 requests, 0 failures).
+- `kubectl apply` of a manifest with a fixed image tag, followed by
+  `kubectl set image`, creates two revisions. Rendering the tag with Kustomize
+  before apply keeps one revision and makes `rollout undo` predictable.
+- Secrets should be created from local values at deploy time, not committed;
+  `make deploy` derives `app-secrets` from `.env`.
+- `kubectl port-forward svc/app` binds to one pod, so it dies when that pod is
+  replaced. An in-cluster traffic client is the correct way to measure downtime.
+
+**How to verify**
+
+```bash
+make tf-apply
+make deploy
+
+kubectl -n dev get deploy,pods,svc,pvc
+kubectl -n dev port-forward svc/app 8000:80
+curl http://127.0.0.1:8000/health   # {"status":"ok","version":"0.6.0"}
+curl http://127.0.0.1:8000/ready    # {"status":"ready","version":"0.6.0"}
+
+# rolling update + traffic test (in-cluster client)
+make deploy TAG=k8s-v6
+# RESULT ok=532 fail=0 v5_or_earlier=260 v6=272
+
+# rollback
+kubectl -n dev rollout undo deployment/app
+kubectl -n dev get pods -l app.kubernetes.io/name=app
+# image returns to devops-core-app:k8s-v5, /health reports 0.5.0
+```
+
+**Status:** ✅ done. Phase 6 PR:
+<https://github.com/AmrMustafa282/devops-core/pull/6>.
+
 
 
