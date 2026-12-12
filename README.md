@@ -21,6 +21,31 @@ Every phase is self-contained, runs locally, and costs nothing.
 | Orchestration | Kubernetes (plain YAML) |
 | Monitoring | Prometheus + Grafana |
 
+## Architecture
+
+```mermaid
+flowchart LR
+  dev[Developer] -->|push / pull request| gh[GitHub]
+  gh --> ci[GitHub Actions CI]
+  ci -->|lint, test, build| ghcr[(GHCR image)]
+  ci -->|required checks| gh
+  dev -->|make tf-apply| tf[Terraform]
+  tf -->|kind provider| cluster[Kind cluster<br/>namespace: dev]
+  cluster --> app[App<br/>2 replicas]
+  cluster --> pg[(Postgres<br/>PVC)]
+  cluster --> prom[Prometheus]
+  cluster --> graf[Grafana]
+  app -->|SQL| pg
+  prom -->|scrape /metrics| app
+  graf -->|PromQL| prom
+  ghcr -.->|image source| app
+```
+
+The same code travels the whole loop: `make test` locally, the CI pipeline on
+every PR, a SHA-tagged image on `main`, then a Kubernetes rollout. Terraform
+owns the cluster; Kustomize owns the workload manifests; Prometheus and Grafana
+observe the running pods.
+
 ## Roadmap
 
 | Phase | Topic | Status |
@@ -32,10 +57,22 @@ Every phase is self-contained, runs locally, and costs nothing.
 | 5 | Infrastructure as Code | ✅ done |
 | 6 | Kubernetes and deployment | ✅ done |
 | 7 | Monitoring | ✅ done |
-| 8 | Wrap-up | ⬜ planned |
+| 8 | Wrap-up | ✅ done |
 
 See [docs/PROGRESS.md](docs/PROGRESS.md) for the learning log and
 [plan.md](plan.md) for the full brief.
+
+## Concept → phase
+
+| Concept | Phase | Where it lives |
+| --- | --- | --- |
+| Version control | 1 | protected `main`, feature branches, Conventional Commits |
+| Automated testing | 2 | `app/tests/`, pytest, Ruff |
+| Containers | 3 | `Dockerfile`, `docker-compose.yml` |
+| Continuous Integration | 4 | `.github/workflows/ci.yml`, required checks |
+| Infrastructure as Code | 5 | `terraform/` (kind cluster + namespace) |
+| Orchestration / CD | 6 | `k8s/` Deployments, Services, probes, rollouts |
+| Observability | 7 | `/metrics`, Prometheus rules, Grafana dashboard |
 
 ## Branching workflow
 
@@ -62,8 +99,7 @@ Direct pushes to `main` are blocked; every change arrives through a PR.
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   └── workflows/        # CI pipeline (Phase 4)
 ├── terraform/            # kind cluster + namespace (Phase 5)
-├── k8s/                  # Kubernetes manifests (Phase 6)
-├── monitoring/           # Prometheus/Grafana config (Phase 7)
+├── k8s/                  # app, postgres, Prometheus, Grafana + Kustomize
 ├── docs/PROGRESS.md      # what I learned, per phase
 ├── Dockerfile            # non-root app image
 ├── .dockerignore
@@ -105,6 +141,44 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/urls `
 `make down` stops the stack but keeps the named `postgres_data` volume, so
 links survive a restart. `docker compose down -v` is destructive: it also
 deletes the database volume.
+
+## Full stack from scratch (kind)
+
+This is the end-to-end path used to validate the project: build the venv, run
+tests, create the cluster with Terraform, then deploy the app, Postgres,
+Prometheus, and Grafana.
+
+Prerequisites: Docker, Python 3.12+, GNU Make, Terraform 1.7+, `kind`, and
+`kubectl`. See [Stack](#stack) for versions.
+
+```bash
+# 1. application
+make install                 # create .venv and install dependencies
+make test                    # 8 passed
+make lint                    # All checks passed!
+
+# 2. cluster (Terraform -> kind)
+make tf-init
+make tf-apply                # devops-core node + dev namespace
+
+# 3. workloads (build, load into kind, apply, wait)
+cp .env.example .env         # local placeholder values; .env is gitignored
+make deploy                  # app, postgres, prometheus, grafana rollouts
+
+kubectl -n dev get deploy,pods,svc,pvc
+kubectl -n dev port-forward svc/app 8000:80
+curl http://127.0.0.1:8000/health
+```
+
+A destructive reset starts over cleanly:
+
+```bash
+make tf-destroy              # deletes the kind cluster and its PVC data
+docker compose down -v       # deletes the Compose postgres volume, if used
+```
+
+Then repeat the steps above. Terraform state is kept in `terraform/` and is
+gitignored; `make tf-destroy` is the supported way to remove the cluster.
 
 ## API
 
@@ -179,12 +253,14 @@ namespace. Plain YAML plus a small Kustomize overlay sets the image tag; no Helm
 - `app` Service: ClusterIP `80` → container `8000`.
 - An init container waits for Postgres before the app starts, so startup no
   longer crash-loops while the database comes up.
+- Schema creation takes a PostgreSQL advisory lock, so both replicas can start
+  together on an empty database without racing on `CREATE TABLE`.
 
 ```bash
 make tf-apply              # cluster + dev namespace
 make deploy                # build image, load into kind, apply, wait
 kubectl -n dev port-forward svc/app 8000:80
-curl http://127.0.0.1:8000/health     # {"status":"ok","version":"0.6.0"}
+curl http://127.0.0.1:8000/health     # {"status":"ok","version":"0.8.0"}
 ```
 
 Deploy a new version, then roll back:
@@ -260,7 +336,8 @@ make lint           # ruff
 
 Without `DATABASE_URL`, the app falls back to SQLite, so tests and local runs
 need no PostgreSQL. Configuration is environment-driven: `DATABASE_URL`,
-`BASE_URL`, and `CODE_LENGTH`; Compose reads `POSTGRES_*` from `.env`.
+`BASE_URL`, `CODE_LENGTH`, and `APP_VERSION`; Compose reads `POSTGRES_*` from
+`.env`.
 
 ## License
 

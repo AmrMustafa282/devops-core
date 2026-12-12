@@ -417,5 +417,98 @@ kubectl -n dev scale deployment/app --replicas=2
 **Status:** ✅ done. Phase 7 PR:
 <https://github.com/AmrMustafa282/devops-core/pull/7>.
 
+---
+
+## Phase 8 — Wrap-up
+
+**Concept.** A README is an executable runbook: if a new machine can rebuild the
+whole system from it, the project is reproducible. Doing that rebuild from zero
+is also the harshest test, because it exercises ordering and first-start
+behavior that a long-running environment hides.
+
+**What was built**
+
+- Mermaid architecture diagram in the README: code → CI → image, Terraform →
+  kind, app + Postgres + Prometheus + Grafana.
+- Concept-to-phase table mapping every core concept to the files that implement
+  it.
+- A "Full stack from scratch (kind)" quickstart with prerequisites, ordered
+  commands, health checks, and the destructive reset path.
+- Corrected the repository layout (monitoring lives in `k8s/`, not a separate
+  `monitoring/` directory).
+- Fixed a real first-start race found by the rebuild: both app replicas called
+  `Base.metadata.create_all` on an empty PostgreSQL database, and one crashed
+  with `duplicate key value violates unique constraint "pg_type_typname_nsp_index"`.
+  Schema creation now takes a transaction-scoped `pg_advisory_xact_lock`, so the
+  second replica waits and finds the tables already created.
+- Version bumped to `0.8.0`.
+
+**What I learned**
+
+- A from-scratch rebuild is not ceremony: it exposed a concurrency bug that
+  never appeared on the existing database.
+- `create_all` is not migration-safe under concurrency. A transaction-scoped
+  advisory lock is a small, dependency-free way to serialize startup; a real
+  service would move to Alembic and migrations.
+- `make tf-destroy` intentionally prompts for confirmation. Non-interactive
+  automation needs `terraform destroy -auto-approve` (or `TF_CLI_ARGS_apply`
+  for apply).
+- Recreating the venv verified the requirements from a clean slate rather than
+  a warmed cache.
+- Documentation drifts: the layout still listed a `monitoring/` directory that
+  never existed. The rebuild path is where that gets caught.
+- The rebuilt stack came up with all four Deployments ready, the app served and
+  redirected a live link, Prometheus scraped it, and Grafana loaded the
+  5-panel dashboard.
+
+**How to verify**
+
+```bash
+# destructive reset (approved for this test)
+make tf-destroy                      # confirm "yes"
+docker compose down -v
+
+kind get clusters                    # No kind clusters found.
+docker volume ls --filter name=devops-core   # no volume
+
+# rebuild from the README
+make install                         # clean .venv
+make test                            # 8 passed
+make lint                            # All checks passed!
+make tf-init
+TF_CLI_ARGS_apply=-auto-approve make tf-apply   # 2 added
+make deploy                          # app, postgres, prometheus, grafana
+
+kubectl -n dev get deploy,pods,svc,pvc
+curl http://127.0.0.1:8000/health    # {"status":"ok","version":"0.8.0"}
+curl -s -X POST http://127.0.0.1:8000/urls \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com/rebuild"}'
+# 307 redirect to the target URL
+
+# fresh-database race check
+kubectl -n dev exec deploy/postgres -- psql -U shortener -d shortener \
+  -c "DROP TABLE short_urls"
+kubectl -n dev rollout restart deployment/app
+kubectl -n dev rollout status deployment/app
+# both new pods: RESTARTS 0, short_urls recreated
+
+# monitoring after the rebuild
+# Prometheus target: up
+# sum(rate(http_requests_total[1m])) => 0.56
+# Grafana: DevOps Core, 5 panels
+```
+
+Metric samples after the rebuild:
+
+```text
+http_requests_total{method="GET",path="/health",status="200"} 9.0
+http_requests_total{method="POST",path="/urls",status="201"} 1.0
+http_requests_total{method="GET",path="/{code}",status="307"} 1.0
+```
+
+**Status:** ✅ done. Phase 8 PR:
+<https://github.com/AmrMustafa282/devops-core/pull/8>.
+
 
 
